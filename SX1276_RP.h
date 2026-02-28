@@ -1,0 +1,116 @@
+#ifndef SX1276_RP_H
+#define SX1276_RP_H
+
+#include "esp32-hal-spi.h"
+#include <Arduino.h>
+#include <SPI.h>
+#include <cstdint>
+#include <stdint.h>
+#include <sys/types.h>
+
+#define SX1276_RP_REG_FIFO                      0x00
+#define SX1276_RP_REG_OP_MODE                   0x01
+
+// configure frequency
+#define SX1276_RP_REG_FR_MSB                    0x06
+#define SX1276_RP_REG_FR_MID                    0x07
+#define SX1276_RP_REG_FR_LSB                    0x08
+
+// configure output power
+// TODO: try output power of 17dbm and see if it gives better SNR
+#define SX1276_RP_REG_REG_PA_CONFIG             0x09
+#define SX1276_RP_REG_OCP                       0x0B
+
+// page registers
+#define SX1276_RP_REG_FIFO_ADDR_PTR             0x0D
+#define SX1276_RP_REG_FIFO_TX_BASE_ADDR         0x0E
+#define SX1276_RP_REG_FIFO_RX_BASE_ADDR         0x0E
+#define SX1276_RP_REG_FIFO_RX_CURRENT_ADDR_ADDR 0x10
+
+#define SX1276_RP_REG_IRQ_FLAGS_MASK            0x11
+#define SX1276_RP_REG_IRQ_FLAGS                 0x12
+#define IRQ_RX_TIMEOUT_MASK                     (1 << 7)
+#define IRQ_RX_DONE_MASK                        (1 << 6)
+#define IRQ_PAYLOAD_CRC_ERROR_MASK              (1 << 5)
+#define IRQ_VALID_HEADER_MASK                   (1 << 4)
+#define IRQ_TX_DONE_MASK                        (1 << 3)
+#define IRQ_CAD_DONE_MASK                       (1 << 2)
+#define IRQ_FHSS_CHANGE_CHAN_MASK               (1 << 1)
+#define IRQ_CAD_DETECTED_MASK                   (1 << 0)
+
+#define SX1276_RP_REG_RX_NB_BYTES               0x13
+
+// status registers
+#define SX1276_RP_REG_MODEM_STAT                0x18
+#define SX1276_RP_REG_PKT_SNR_VAL               0x19
+#define SX1276_RP_REG_PKT_RSSI_VAL              0x1A
+
+// signal configuration registers
+#define SX1276_RP_REG_MODEM_CONFIG_1            0x1D
+enum SX1276_RP_SIGNAL_BANDWIDTH : uint8_t {
+    BW_7_8_KHZ = (0b0000 << 4),
+    BW_10_4_KHZ = (0b0001 << 4),
+    BW_15_6_KHZ = (0b0010 << 4),
+    BW_20_8_KHZ = (0b0011 << 4),
+    BW_31_25_KHZ = (0b0100 << 4),
+    BW_41_7_KHZ = (0b0101 << 4),
+    BW_62_5_KHZ = (0b0110 << 4),
+    BW_125_0_KHZ = (0b0111 << 4),
+    BW_250_0_KHZ = (0b1000 << 4),
+    BW_500_0_KHZ = (0b1001 << 4)
+};
+enum SX1276_RP_CODING_RATE : uint8_t {
+    CR_4_5 = (0b001 << 1),
+    CR_4_6 = (0b010 << 1),
+    CR_4_7 = (0b011 << 1),
+    CR_4_8 = (0b100 << 1),
+};
+enum SX1276_RP_HEADER_MODE : uint8_t { EXPLICIT = 0, IMPLICIT = 1 };
+
+#define SX1276_RP_REG_MODEM_CONFIG_2 0x1E
+enum SX1276_SPREADING_FACTOR : uint8_t {
+    SF_6 = (6 << 4),
+    SF_7 = (7 << 4),
+    SF_8 = (8 << 4),
+    SF_9 = (9 << 4),
+    SF_10 = (10 << 4),
+    SF_11 = (11 << 4),
+    SF_12 = (12 << 4)
+};
+enum SX1276_RP_TX_MODE : uint8_t { TX_MODE_SINGLE = (0 << 3), TX_MODE_CONTINUOUS = (1 << 3) };
+enum SX1276_RP_RX_CRC : uint8_t { RX_CRC_DISABLE = (0 << 2), RX_CRC_ENABLE = (1 << 2) };
+
+#define SX1276_RP_REG_MODEM_CONFIG_3 0x26
+enum SX1276_RP_LOW_DATA_RATE_OPTIMIZE : uint8_t { LDR_DISABLE = (0 << 3), LDR_ENABLE = (1 << 3) };
+enum SX1276_RP_AGC_AUTO_ON : uint8_t { AGC_DISABLE = (0 << 2), AGC_ENABLE = (1 << 2) };
+
+#define SX1276_RP_REG_SIGNAL_PREAMBLE_LEN_MSB 0x20
+#define SX1276_RP_REG_SIGNAL_PREAMBLE_LEN_LSB 0x20
+#define SX1276_RP_REG_PAYLOAD_LEN             0x20
+#define SX1276_RP_REG_SYNC_WORD               0x39
+
+#define SX1276_RP_REG_VERSION                 0x42
+#define SX1276_RP_REG_VERSION_EXPECTED        0x12
+
+#define SX1276_RP_REG_FIFO_RX_BYTE_ADDR       0x25
+
+// data transfer
+enum SX1276_RP_SPI_TRANSACTION_MODE : uint8_t { SPI_WRITE = (1 << 7), SPI_READ = (0 << 7) };
+
+class SX1276_RP {
+  public:
+    SX1276_RP(SPIClass &spi, uint8_t cs, uint8_t rst);
+
+    bool begin();
+
+  private:
+    SPIClass *_spi;
+    uint8_t _cs;
+    uint8_t _rst;
+    SPISettings _spi_settings{8000000, MSBFIRST, SPI_MODE0};
+
+    void _write_single(uint8_t addr, uint8_t data);
+    uint8_t _read_single(uint8_t addr);
+};
+
+#endif
