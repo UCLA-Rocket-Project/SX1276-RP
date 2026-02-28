@@ -94,19 +94,24 @@ enum SX1276_RP_AGC_AUTO_ON : uint8_t { AGC_DISABLE = (0 << 2), AGC_ENABLE = (1 <
 
 #define SX1276_RP_REG_FIFO_RX_BYTE_ADDR       0x25
 
+#define SX1276_RP_DEFAULT_SYNC_WORD           0x72
+
 // data transfer
 enum SX1276_RP_SPI_TRANSACTION_MODE : uint8_t { SPI_WRITE = (1 << 7), SPI_READ = (0 << 7) };
 
 class SX1276_RP {
   public:
-    SX1276_RP(SPIClass &spi, uint8_t cs, uint8_t rst);
+    SX1276_RP(
+        SPIClass &spi, uint8_t cs, uint8_t rst, uint8_t sync_word = SX1276_RP_DEFAULT_SYNC_WORD
+    );
 
     bool begin();
 
   private:
-    SPIClass *_spi;
-    uint8_t _cs;
-    uint8_t _rst;
+    SPIClass *_spi = nullptr;
+    uint8_t _cs{};
+    uint8_t _rst{};
+    uint8_t _sync_word{};
     SPISettings _spi_settings{8000000, MSBFIRST, SPI_MODE0};
 
     void _write_single(uint8_t addr, uint8_t data);

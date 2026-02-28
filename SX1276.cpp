@@ -3,7 +3,8 @@
 #include "esp32-hal.h"
 #include <cstdint>
 
-SX1276_RP::SX1276_RP(SPIClass &spi, uint8_t cs, uint8_t rst) : _spi(&spi), _cs(cs), _rst(rst) {
+SX1276_RP::SX1276_RP(SPIClass &spi, uint8_t cs, uint8_t rst, uint8_t sync_word)
+    : _spi(&spi), _cs(cs), _rst(rst), _sync_word(sync_word) {
     pinMode(_cs, OUTPUT);
     pinMode(_rst, OUTPUT);
 }
@@ -20,9 +21,8 @@ bool SX1276_RP::begin() {
         return false;
     }
 
-    _write_single(SX1276_RP_REG_SYNC_WORD, 0x56);
-    if (_read_single(SX1276_RP_REG_SYNC_WORD) != 0x56) {
-        Serial.println("second SW wrong");
+    _write_single(SX1276_RP_REG_SYNC_WORD, _sync_word);
+    if (_read_single(SX1276_RP_REG_SYNC_WORD) != _sync_word) {
         return false;
     }
 
