@@ -11,10 +11,17 @@
 #define SX1276_RP_REG_FIFO                      0x00
 #define SX1276_RP_REG_OP_MODE                   0x01
 
+// sets to:
+// Long range mode
+// Access LoRa registers page 0x0D: 0x3F
+// high frequency mode (assumes 868Mhz - 915 Mhz)
+#define SX1276_RP_MODE_REG_DEFAULTS             0b1000'0000
+
 // configure frequency
 #define SX1276_RP_REG_FR_MSB                    0x06
 #define SX1276_RP_REG_FR_MID                    0x07
 #define SX1276_RP_REG_FR_LSB                    0x08
+#define SX1276_RP_FREQ_CONFIG_SIZE              3
 
 // configure output power
 // TODO: try output power of 17dbm and see if it gives better SNR
@@ -102,20 +109,45 @@ enum SX1276_RP_SPI_TRANSACTION_MODE : uint8_t { SPI_WRITE = (1 << 7), SPI_READ =
 class SX1276_RP {
   public:
     SX1276_RP(
-        SPIClass &spi, uint8_t cs, uint8_t rst, uint8_t sync_word = SX1276_RP_DEFAULT_SYNC_WORD
+        SPIClass &spi, uint8_t cs, uint8_t rst, uint8_t tx_en, uint8_t rx_en,
+        float desired_frequency, uint8_t sync_word = SX1276_RP_DEFAULT_SYNC_WORD
     );
 
     bool begin();
+
+    /**
+     * TODO - quick software filtering based on RegFifoRxByteAddr
+     * TODO - set up interrupts and check for them
+     */
+
+    enum MODE : uint8_t {
+        STANDBY = 0b001,
+        TRANSMIT = 0b011,
+        // pg 41: The LoRa continuous reception mode is used in systems which do not have power
+        // restrictions or on system where the use of a companion MCU timer is preferred over
+        // the radio embedded timeout system We dont have the need for the single reception
+        // system, so I dont think we have to implement this
+        CONTINUOUS_RECEPTION = 0b101,
+    };
 
   private:
     SPIClass *_spi = nullptr;
     uint8_t _cs{};
     uint8_t _rst{};
     uint8_t _sync_word{};
+    uint8_t _tx_en{};
+    uint8_t _rx_en{};
+    uint8_t _frequency_config[SX1276_RP_FREQ_CONFIG_SIZE];
     SPISettings _spi_settings{8000000, MSBFIRST, SPI_MODE0};
 
+    // spi read write
     void _write_single(uint8_t addr, uint8_t data);
     uint8_t _read_single(uint8_t addr);
+
+    void _write_burst(uint8_t start_addr, uint8_t tx_buffer[], size_t tx_buffer_len);
+    void _read_burst(uint8_t start_addr, uint8_t rx_buffer[], size_t rx_buffer_len);
+
+    void _set_device_mode(MODE mode);
 };
 
 #endif
