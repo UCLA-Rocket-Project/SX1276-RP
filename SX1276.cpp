@@ -1,25 +1,29 @@
 #include "SX1276_RP.h"
 #include "esp32-hal-gpio.h"
 #include "esp32-hal.h"
+#include "pins_arduino.h"
 #include <cstdint>
 
 SX1276_RP::SX1276_RP(
-    SPIClass &spi, uint8_t cs, uint8_t rst, uint8_t tx_en, uint8_t rx_en, float desired_frequency,
-    uint8_t sync_word
+    SPIClass &spi, uint8_t cs, uint8_t rst, uint8_t tx_en, uint8_t rx_en, SX1276_RP_Config &config
 )
-    : _spi(&spi), _cs(cs), _rst(rst), _tx_en(tx_en), _rx_en(rx_en), _sync_word(sync_word) {
+    : _spi(&spi), _cs(cs), _rst(rst), _tx_en(tx_en), _rx_en(rx_en), _tx_idx(0), _tx_max_len(0),
+      _config(&config), _current_tx_idx(0) {
+
     pinMode(_cs, OUTPUT);
     pinMode(_rst, OUTPUT);
+    pinMode(_tx_en, OUTPUT);
+    pinMode(_rx_en, OUTPUT);
 
     // pg 36: carrier frequency is Fstep * 24 bit Frf value
-    uint32_t _frequency_value = static_cast<uint32_t>(desired_frequency / sx1276_rp_step);
+    uint32_t _frequency_value = static_cast<uint32_t>(_config->frequency / sx1276_rp_step);
 
     _frequency_config[2] = (_frequency_value & 0xFF);
     _frequency_config[1] = ((_frequency_value >> 8) & 0xFF);
     _frequency_config[0] = ((_frequency_value >> 16) & 0xFF);
 }
 
-bool SX1276_RP::begin() {
+sx1276_rp_status SX1276_RP::begin() {
     // pg 117: Pin 7 should be pulled low for a hundred microseconds, and then released. The user
     // should then wait for 5 ms before using the chip
     digitalWrite(_rst, LOW);
@@ -28,14 +32,14 @@ bool SX1276_RP::begin() {
     delay(10);
 
     if (_read_single(SX1276_RP_REG_VERSION) != SX1276_RP_REG_VERSION_EXPECTED) {
-        return false;
+        return CHIP_VERSION_ERROR;
     }
 
-    _set_device_mode(STANDBY);
+    _set_device_mode(STANDBY_MODE);
 
-    _write_single(SX1276_RP_REG_SYNC_WORD, _sync_word);
-    if (_read_single(SX1276_RP_REG_SYNC_WORD) != _sync_word) {
-        return false;
+    _write_single(SX1276_RP_REG_SYNC_WORD, _config->sync_word);
+    if (_read_single(SX1276_RP_REG_SYNC_WORD) != _config->sync_word) {
+        return SYNC_WORD_SET_ERROR;
     }
 
     _write_burst(SX1276_RP_REG_FR_MSB, _frequency_config, SX1276_RP_FREQ_CONFIG_SIZE);
@@ -44,7 +48,7 @@ bool SX1276_RP::begin() {
     // pg 109: PA_BOOST + next 3 bits ignored + Output power = 15
     _write_single(SX1276_RP_REG_PA_CONFIG, 0b11111111);
     // pg 105
-    if (_power == SX1276_RP_TX_POWER::TX_20_DBM) {
+    if (_config->tx_power == SX1276_RP_TX_POWER::TX_20_DBM) {
         _write_single(SX1276_RP_REG_PA_DAC, (0x10 | 0b111));
         // turn OCP on to 140 mA
         _write_single(SX1276_RP_REG_OCP, (0x20 | 0x11));
@@ -60,14 +64,20 @@ bool SX1276_RP::begin() {
     _write_single(SX1276_RP_REG_MODEM_CONFIG_3, (LDR_DISABLE | AGC_ENABLE));
 
     // set cr, bw, and explicit header mode (since our packets vary in size)
-    _write_single(SX1276_RP_REG_MODEM_CONFIG_1, (_signal_bw | _coding_rate | EXPLICIT));
+    _write_single(
+        SX1276_RP_REG_MODEM_CONFIG_1, (_config->signal_bandwidth | _config->coding_rate | EXPLICIT)
+    );
 
     // set sf, enable crc
     _write_single(
-        SX1276_RP_REG_MODEM_CONFIG_2, (_spreading_factor | TX_MODE_SINGLE | RX_CRC_ENABLE)
+        SX1276_RP_REG_MODEM_CONFIG_2, (_config->spreading_factor | TX_MODE_SINGLE | _config->tx_crc)
     );
 
-    return true;
+    // the LORA only ever operates in half-duplex, so both TX and RX can use the full buffer
+    _write_single(SX1276_RP_REG_FIFO_RX_BASE_ADDR, 0);
+    _write_single(SX1276_RP_REG_FIFO_TX_BASE_ADDR, 0);
+
+    return SX1276_OK;
 }
 
 void SX1276_RP::set_coding_rate(SX1276_RP_CODING_RATE new_coding_rate) {
@@ -95,6 +105,60 @@ void SX1276_RP::set_spreading_factor(SX1276_RP_SPREADING_FACTOR new_spreading_fa
     modem_config_2 |= new_spreading_factor;
 
     _write_single(SX1276_RP_REG_MODEM_CONFIG_2, modem_config_2);
+}
+
+void SX1276_RP::begin_packet() {
+    _set_device_mode(STANDBY_MODE);
+
+    // reset the write address of the TX buffer
+    _write_single(SX1276_RP_REG_FIFO_TX_BASE_ADDR, 0);
+
+    // point the fifo addr resgiter at the base of the TX buffer
+    _write_single(SX1276_RP_REG_FIFO_ADDR_PTR, 0);
+
+    _write_single(SX1276_RP_REG_TX_PAYLOAD_LEN, 0);
+    _tx_idx = 0;
+}
+
+sx1276_rp_status SX1276_RP::write(uint8_t byte) {
+    if (_tx_idx + 1 > SX1276_RP_FIFO_MAX_LEN) {
+        return TX_PAYLOAD_MAX_LEN_EXCEEDED;
+    }
+
+    _write_single(SX1276_RP_REG_FIFO, byte);
+    _tx_idx++;
+    return SX1276_OK;
+}
+
+// write usually returns the length, but there is nothing about the write failing here, so I am
+// going to ignore that possibility
+sx1276_rp_status SX1276_RP::write(uint8_t tx_buffer[], size_t tx_buffer_size) {
+    if (_tx_idx + tx_buffer_size > SX1276_RP_FIFO_MAX_LEN) {
+        return TX_PAYLOAD_MAX_LEN_EXCEEDED;
+    }
+
+    _write_burst(SX1276_RP_REG_FIFO, tx_buffer, tx_buffer_size);
+    _tx_idx += tx_buffer_size;
+    return SX1276_OK;
+}
+
+void SX1276_RP::transmit_packet() {
+    _write_single(SX1276_RP_REG_TX_PAYLOAD_LEN, _tx_idx);
+
+    digitalWrite(_tx_en, HIGH);
+    digitalWrite(_rx_en, LOW);
+
+    _set_device_mode(TRANSMIT_MODE);
+
+    // spin until the transmission is done
+    while ((_read_single(SX1276_RP_REG_IRQ_FLAGS) & IRQ_TX_DONE_MASK) == 0)
+        ;
+
+    // clear the TX done flag
+    _write_single(SX1276_RP_REG_IRQ_FLAGS, IRQ_TX_DONE_MASK);
+
+    digitalWrite(_tx_en, LOW);
+    digitalWrite(_rx_en, HIGH);
 }
 
 void SX1276_RP::_write_single(uint8_t addr, uint8_t data) {
