@@ -106,6 +106,8 @@ enum SX1276_RP_AGC_AUTO_ON : uint8_t { AGC_DISABLE = (0 << 2), AGC_ENABLE = (1 <
 
 #define SX1276_RP_REG_SYNC_WORD          0x39
 
+#define SX1276_RP_REG_DIO_MAPPING        0x40
+
 #define SX1276_RP_REG_VERSION            0x42
 #define SX1276_RP_REG_VERSION_EXPECTED   0x12
 
@@ -128,6 +130,8 @@ struct SX1276_RP_Config {
     SX1276_RP_RX_CRC tx_crc{RX_CRC_ENABLE};
 
     SX1276_RP_TX_POWER tx_power{SX1276_RP_TX_POWER::TX_17_DBM};
+
+    uint8_t inter_enable_flags{IRQ_RX_DONE_MASK | IRQ_PAYLOAD_CRC_ERROR_MASK | IRQ_TX_DONE_MASK};
 };
 
 enum sx1276_rp_status {
@@ -139,11 +143,13 @@ enum sx1276_rp_status {
     RX_BUFFER_MAX_LEN_EXCEEDED
 };
 
+typedef void (*sx1276_rp_on_rx_intr)(void);
+
 class SX1276_RP {
   public:
     SX1276_RP(
-        SPIClass &spi, uint8_t cs, uint8_t rst, uint8_t tx_en, uint8_t rx_en,
-        SX1276_RP_Config &config
+        SPIClass &spi, uint8_t cs, uint8_t rst, uint8_t tx_en, uint8_t rx_en, uint8_t di0,
+        SX1276_RP_Config &config, sx1276_rp_on_rx_intr rx_intr_handler = nullptr
     );
 
     sx1276_rp_status begin();
@@ -186,12 +192,19 @@ class SX1276_RP {
         CONTINUOUS_RECEPTION_MODE = 0b101,
     };
 
+    void attach_radio_intr();
+    void detach_radio_intr();
+
   private:
     SPIClass *_spi = nullptr;
     uint8_t _cs{};
     uint8_t _rst{};
     uint8_t _tx_en{};
     uint8_t _rx_en{};
+    uint8_t _di0{};
+    uint8_t _intr_enable_flags{};
+
+    sx1276_rp_on_rx_intr _rx_intr = nullptr;
 
     uint8_t _tx_idx{};
     uint8_t _tx_max_len{};

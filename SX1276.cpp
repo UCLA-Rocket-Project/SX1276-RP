@@ -1,3 +1,4 @@
+#include "Arduino.h"
 #include "SX1276_RP.h"
 #include "esp32-hal-gpio.h"
 #include "esp32-hal.h"
@@ -5,10 +6,11 @@
 #include <cstdint>
 
 SX1276_RP::SX1276_RP(
-    SPIClass &spi, uint8_t cs, uint8_t rst, uint8_t tx_en, uint8_t rx_en, SX1276_RP_Config &config
+    SPIClass &spi, uint8_t cs, uint8_t rst, uint8_t tx_en, uint8_t rx_en, uint8_t di0,
+    SX1276_RP_Config &config, sx1276_rp_on_rx_intr rx_intr_handler
 )
     : _spi(&spi), _cs(cs), _rst(rst), _tx_en(tx_en), _rx_en(rx_en), _tx_idx(0), _tx_max_len(0),
-      _config(&config), _current_tx_idx(0) {
+      _config(&config), _current_tx_idx(0), _di0(di0), _rx_intr(rx_intr_handler) {
 
     pinMode(_cs, OUTPUT);
     pinMode(_rst, OUTPUT);
@@ -76,6 +78,13 @@ sx1276_rp_status SX1276_RP::begin() {
     // the LORA only ever operates in half-duplex, so both TX and RX can use the full buffer
     _write_single(SX1276_RP_REG_FIFO_RX_BASE_ADDR, 0);
     _write_single(SX1276_RP_REG_FIFO_TX_BASE_ADDR, 0);
+
+    _write_single(SX1276_RP_REG_IRQ_FLAGS_MASK, _intr_enable_flags);
+
+    // register the RxDone mapping on DI0
+    _write_single(SX1276_RP_REG_DIO_MAPPING, 0);
+
+    attach_radio_intr();
 
     return SX1276_OK;
 }
@@ -193,6 +202,14 @@ size_t SX1276_RP::read(uint8_t rx_buffer[], size_t rx_buffer_size, sx1276_rp_sta
 
     return payload_size;
 }
+
+void SX1276_RP::attach_radio_intr() {
+    if (_rx_intr)
+        return;
+    attachInterrupt(digitalPinToInterrupt(_di0), _rx_intr, RISING);
+}
+
+void SX1276_RP::detach_radio_intr() { detachInterrupt(digitalPinToInterrupt(_di0)); }
 
 void SX1276_RP::_write_single(uint8_t addr, uint8_t data) {
     _spi->beginTransaction(_spi_settings);
