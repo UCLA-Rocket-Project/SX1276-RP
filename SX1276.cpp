@@ -161,6 +161,44 @@ void SX1276_RP::transmit_packet() {
     digitalWrite(_rx_en, HIGH);
 }
 
+void SX1276_RP::put_into_receive_mode() {
+    _set_device_mode(CONTINUOUS_RECEPTION_MODE);
+
+    _write_single(SX1276_RP_REG_FIFO_RX_BASE_ADDR, 0);
+}
+
+size_t SX1276_RP::read(uint8_t rx_buffer[], size_t rx_buffer_size, sx1276_rp_status &ret_status) {
+    // assume that this will be triggered by the IRQ, so we are going to continue this
+    uint8_t payload_size = _read_single(SX1276_RP_REG_RX_NB_BYTES);
+    ret_status = SX1276_OK;
+
+    if (payload_size > rx_buffer_size) {
+        ret_status = RX_BUFFER_MAX_LEN_EXCEEDED;
+        payload_size = 0;
+    } else if (_read_single(SX1276_RP_REG_IRQ_FLAGS) & IRQ_PAYLOAD_CRC_ERROR_MASK) {
+        ret_status = RX_CRC_ERROR;
+        payload_size = 0;
+    } else {
+        _write_single(
+            SX1276_RP_REG_FIFO_ADDR_PTR, _read_single(SX1276_RP_REG_FIFO_RX_CURRENT_ADDR)
+        );
+        _read_burst(SX1276_RP_REG_FIFO, rx_buffer, payload_size);
+    }
+
+    // reset the IRQ flags
+    _write_single(SX1276_RP_REG_IRQ_FLAGS, (IRQ_RX_DONE_MASK | IRQ_PAYLOAD_CRC_ERROR_MASK));
+
+    // reset the FIFO address
+    // this is something that I have to end up testing for myself, I should not trust this just yet
+    // this unfortunately means that the LoRa cannot fly at TR :(
+    _write_single(SX1276_RP_REG_FIFO_RX_BASE_ADDR, 0);
+    _write_single(SX1276_RP_REG_FIFO_ADDR_PTR, 0);
+
+    // the alternative method of resetting this is to move into standby at the end, and wait for
+
+    return payload_size;
+}
+
 void SX1276_RP::_write_single(uint8_t addr, uint8_t data) {
     _spi->beginTransaction(_spi_settings);
     digitalWrite(_cs, LOW);

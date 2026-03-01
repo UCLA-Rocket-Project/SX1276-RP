@@ -135,7 +135,8 @@ enum sx1276_rp_status {
     CHIP_VERSION_ERROR,
     SYNC_WORD_SET_ERROR,
     TX_PAYLOAD_MAX_LEN_EXCEEDED,
-    RX_CRC_ERROR
+    RX_CRC_ERROR,
+    RX_BUFFER_MAX_LEN_EXCEEDED
 };
 
 class SX1276_RP {
@@ -167,8 +168,8 @@ class SX1276_RP {
     sx1276_rp_status write(uint8_t tx_buffer[], size_t tx_buffer_size);
     void transmit_packet();
 
-    void read(uint8_t rx_byte);
-    void read(uint8_t rx_buffer[], size_t rx_buffer_size);
+    void put_into_receive_mode();
+    size_t read(uint8_t rx_buffer[], size_t rx_buffer_size, sx1276_rp_status &ret_status);
 
     /**
      * TODO - quick software filtering based on RegFifoRxByteAddr
