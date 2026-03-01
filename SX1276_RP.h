@@ -195,6 +195,9 @@ class SX1276_RP {
     void attach_radio_intr();
     void detach_radio_intr();
 
+    float get_packet_snr();
+    int32_t get_packet_rssi();
+
   private:
     SPIClass *_spi = nullptr;
     uint8_t _cs{};

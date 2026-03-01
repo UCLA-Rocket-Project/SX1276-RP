@@ -211,6 +211,15 @@ void SX1276_RP::attach_radio_intr() {
 
 void SX1276_RP::detach_radio_intr() { detachInterrupt(digitalPinToInterrupt(_di0)); }
 
+float SX1276_RP::get_packet_snr() {
+    return (static_cast<float>(_read_single(SX1276_RP_REG_PKT_SNR_VAL)) / 4);
+}
+
+int32_t SX1276_RP::get_packet_rssi() {
+    // assume we only use high frequency
+    return -157 + _read_single(SX1276_RP_REG_PKT_RSSI_VAL);
+}
+
 void SX1276_RP::_write_single(uint8_t addr, uint8_t data) {
     _spi->beginTransaction(_spi_settings);
     digitalWrite(_cs, LOW);
