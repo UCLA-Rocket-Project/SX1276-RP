@@ -110,9 +110,6 @@ void SX1276_RP::set_spreading_factor(SX1276_RP_SPREADING_FACTOR new_spreading_fa
 void SX1276_RP::begin_packet() {
     _set_device_mode(STANDBY_MODE);
 
-    // reset the write address of the TX buffer
-    _write_single(SX1276_RP_REG_FIFO_TX_BASE_ADDR, 0);
-
     // point the fifo addr resgiter at the base of the TX buffer
     _write_single(SX1276_RP_REG_FIFO_ADDR_PTR, 0);
 
@@ -163,8 +160,7 @@ void SX1276_RP::transmit_packet() {
 
 void SX1276_RP::put_into_receive_mode() {
     _set_device_mode(CONTINUOUS_RECEPTION_MODE);
-
-    _write_single(SX1276_RP_REG_FIFO_RX_BASE_ADDR, 0);
+    _write_single(SX1276_RP_REG_FIFO_ADDR_PTR, 0);
 }
 
 size_t SX1276_RP::read(uint8_t rx_buffer[], size_t rx_buffer_size, sx1276_rp_status &ret_status) {
@@ -191,7 +187,6 @@ size_t SX1276_RP::read(uint8_t rx_buffer[], size_t rx_buffer_size, sx1276_rp_sta
     // reset the FIFO address
     // this is something that I have to end up testing for myself, I should not trust this just yet
     // this unfortunately means that the LoRa cannot fly at TR :(
-    _write_single(SX1276_RP_REG_FIFO_RX_BASE_ADDR, 0);
     _write_single(SX1276_RP_REG_FIFO_ADDR_PTR, 0);
 
     // the alternative method of resetting this is to move into standby at the end, and wait for

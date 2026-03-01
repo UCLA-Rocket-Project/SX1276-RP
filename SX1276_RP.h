@@ -176,18 +176,6 @@ class SX1276_RP {
      * TODO - set up interrupts and check for them
      */
 
-    /**
-     * Working mechanism of the FIFO buffer
-     * TX
-     * set the fifo buffer address to the base address, then write (the fifo
-     * address pointer will be incremented automatically)
-     *
-     * RX
-     * set the fifo buffer address to the base address, then read from
-     * it (the fifo address pointer will be incremented automatically)
-     * when a new packet arrives later, it will be populated from byte 0
-     */
-
     enum MODE : uint8_t {
         STANDBY_MODE = 0b001,
         TRANSMIT_MODE = 0b011,
