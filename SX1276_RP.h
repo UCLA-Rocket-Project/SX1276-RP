@@ -8,25 +8,32 @@
 #include <stdint.h>
 #include <sys/types.h>
 
-#define SX1276_RP_REG_FIFO                      0x00
-#define SX1276_RP_REG_OP_MODE                   0x01
+#define SX1276_RP_REG_FIFO          0x00
+#define SX1276_RP_REG_OP_MODE       0x01
 
 // sets to:
 // Long range mode
 // Access LoRa registers page 0x0D: 0x3F
 // high frequency mode (assumes 868Mhz - 915 Mhz)
-#define SX1276_RP_MODE_REG_DEFAULTS             0b1000'0000
+#define SX1276_RP_MODE_REG_DEFAULTS 0b1000'0000
 
 // configure frequency
-#define SX1276_RP_REG_FR_MSB                    0x06
-#define SX1276_RP_REG_FR_MID                    0x07
-#define SX1276_RP_REG_FR_LSB                    0x08
-#define SX1276_RP_FREQ_CONFIG_SIZE              3
+#define SX1276_RP_REG_FR_MSB        0x06
+#define SX1276_RP_REG_FR_MID        0x07
+#define SX1276_RP_REG_FR_LSB        0x08
+// frequency calculations
+constexpr float sx1276_rp_step = (static_cast<float>(32E6) / (1 << 19));
+#define SX1276_RP_FREQ_CONFIG_SIZE 3
 
 // configure output power
 // TODO: try output power of 17dbm and see if it gives better SNR
-#define SX1276_RP_REG_REG_PA_CONFIG             0x09
+#define SX1276_RP_REG_PA_CONFIG    0x09
+enum SX1276_RP_TX_POWER : uint8_t { TX_17_DBM = 15, TX_20_DBM = 17 };
+
+#define SX1276_RP_REG_PA_DAC                    0x4D
+
 #define SX1276_RP_REG_OCP                       0x0B
+#define SX1276_RP_REG_LNA                       0x0C
 
 // page registers
 #define SX1276_RP_REG_FIFO_ADDR_PTR             0x0D
@@ -75,7 +82,7 @@ enum SX1276_RP_CODING_RATE : uint8_t {
 enum SX1276_RP_HEADER_MODE : uint8_t { EXPLICIT = 0, IMPLICIT = 1 };
 
 #define SX1276_RP_REG_MODEM_CONFIG_2 0x1E
-enum SX1276_SPREADING_FACTOR : uint8_t {
+enum SX1276_RP_SPREADING_FACTOR : uint8_t {
     SF_6 = (6 << 4),
     SF_7 = (7 << 4),
     SF_8 = (8 << 4),
@@ -115,6 +122,10 @@ class SX1276_RP {
 
     bool begin();
 
+    void set_coding_rate(SX1276_RP_CODING_RATE new_coding_rate);
+    void set_bandwidth(SX1276_RP_SIGNAL_BANDWIDTH new_bandwidth);
+    void set_spreading_factor(SX1276_RP_SPREADING_FACTOR new_spreading_factor);
+
     /**
      * TODO - quick software filtering based on RegFifoRxByteAddr
      * TODO - set up interrupts and check for them
@@ -137,7 +148,16 @@ class SX1276_RP {
     uint8_t _sync_word{};
     uint8_t _tx_en{};
     uint8_t _rx_en{};
+
     uint8_t _frequency_config[SX1276_RP_FREQ_CONFIG_SIZE];
+    SX1276_RP_TX_POWER _power{SX1276_RP_TX_POWER::TX_17_DBM};
+
+    // these settings are sort of a mix between clarity of signal and data rate
+    // max would be about 67 bytes per second (haha) (should be able to keep most things to that)
+    SX1276_RP_CODING_RATE _coding_rate{CR_4_7};
+    SX1276_RP_SIGNAL_BANDWIDTH _signal_bw{BW_62_5_KHZ};
+    SX1276_RP_SPREADING_FACTOR _spreading_factor{SF_9};
+
     SPISettings _spi_settings{8000000, MSBFIRST, SPI_MODE0};
 
     // spi read write

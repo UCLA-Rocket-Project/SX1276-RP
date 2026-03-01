@@ -3,9 +3,6 @@
 #include "esp32-hal.h"
 #include <cstdint>
 
-// frequency calculations
-constexpr float sx1276_rp_step = (static_cast<float>(32E6) / (1 << 19));
-
 SX1276_RP::SX1276_RP(
     SPIClass &spi, uint8_t cs, uint8_t rst, uint8_t tx_en, uint8_t rx_en, float desired_frequency,
     uint8_t sync_word
@@ -43,7 +40,61 @@ bool SX1276_RP::begin() {
 
     _write_burst(SX1276_RP_REG_FR_MSB, _frequency_config, SX1276_RP_FREQ_CONFIG_SIZE);
 
+    // set startup power
+    // pg 109: PA_BOOST + next 3 bits ignored + Output power = 15
+    _write_single(SX1276_RP_REG_PA_CONFIG, 0b11111111);
+    // pg 105
+    if (_power == SX1276_RP_TX_POWER::TX_20_DBM) {
+        _write_single(SX1276_RP_REG_PA_DAC, (0x10 | 0b111));
+        // turn OCP on to 140 mA
+        _write_single(SX1276_RP_REG_OCP, (0x20 | 0x11));
+    } else {
+        // turn OCP on to 100 mA for 17 dbm
+        _write_single(SX1276_RP_REG_OCP, (0x20 | 0x0B));
+    }
+
+    // HF LNA adjustment
+    _write_single(SX1276_RP_REG_LNA, (0b11));
+
+    // enable auto AGC
+    _write_single(SX1276_RP_REG_MODEM_CONFIG_3, (LDR_DISABLE | AGC_ENABLE));
+
+    // set cr, bw, and explicit header mode (since our packets vary in size)
+    _write_single(SX1276_RP_REG_MODEM_CONFIG_1, (_signal_bw | _coding_rate | EXPLICIT));
+
+    // set sf, enable crc
+    _write_single(
+        SX1276_RP_REG_MODEM_CONFIG_2, (_spreading_factor | TX_MODE_SINGLE | RX_CRC_ENABLE)
+    );
+
     return true;
+}
+
+void SX1276_RP::set_coding_rate(SX1276_RP_CODING_RATE new_coding_rate) {
+    uint8_t modem_config_1 = _read_single(SX1276_RP_REG_MODEM_CONFIG_1);
+
+    modem_config_1 &= 0b1111'0001;
+    modem_config_1 |= new_coding_rate;
+
+    _write_single(SX1276_RP_REG_MODEM_CONFIG_1, modem_config_1);
+}
+
+void SX1276_RP::set_bandwidth(SX1276_RP_SIGNAL_BANDWIDTH new_bandwidth) {
+    uint8_t modem_config_1 = _read_single(SX1276_RP_REG_MODEM_CONFIG_1);
+
+    modem_config_1 &= 0b0000'1111;
+    modem_config_1 |= new_bandwidth;
+
+    _write_single(SX1276_RP_REG_MODEM_CONFIG_1, modem_config_1);
+}
+
+void SX1276_RP::set_spreading_factor(SX1276_RP_SPREADING_FACTOR new_spreading_factor) {
+    uint8_t modem_config_2 = _read_single(SX1276_RP_REG_MODEM_CONFIG_2);
+
+    modem_config_2 &= 0b0000'1111;
+    modem_config_2 |= new_spreading_factor;
+
+    _write_single(SX1276_RP_REG_MODEM_CONFIG_2, modem_config_2);
 }
 
 void SX1276_RP::_write_single(uint8_t addr, uint8_t data) {
